@@ -1,0 +1,80 @@
+# ShinTerm
+
+macOS 用の小さなターミナルアプリです。「ターミナルって自分で作れるのか？」を確かめるために作りました。
+
+[English below](#english)
+
+## 特徴
+
+- **毎回、画面の全マスを描き直す**
+  変わった所だけを描き直す最適化はしていません。80×24 なら全部描き直しても十分速く、描き直し漏れによる表示崩れが構造的に起きません。
+- **中身と表示を分けている**
+  シェル・解析器・仮想画面を持つ「中身」（`TermCore`）は UI に依存しません。表示側は、中身が渡す「全マスの内容」（`Frame`）を描き、キー入力を `Input` として渡すだけです。同じ中身のまま、表示側を Web ブラウザなどに差し替えることもできます。
+- **日本語の扱い**
+  - 全角は 2 マス、濁点などの結合文字は直前の文字と同じマス（macOS のファイル名の「か＋゛」形式にも対応）
+  - 幅が曖昧な文字（○ ※ ① など）は 1 マス（macOS の `wcwidth` と同じ）。中身の設定で 2 マスにも変更可能
+  - 日本語入力の変換中の文字は、毎回の描画でカーソル位置に重ねるだけ。確定すると次の描画で消える
+
+## できること
+
+- zsh などのログインシェルの起動（`TERM=xterm-256color`）
+- 色（16 色・256 色・24 ビット）、太字、下線、反転
+- vim・less などの全画面アプリ（代替画面、スクロール領域、行の挿入・削除）
+- 過去ログのスクロール（最大約 1 万行）
+- マウスでの範囲選択とコピー（ドラッグ／ダブルクリックで単語／トリプルクリックで行、⌘C）。自動で折り返された行はつなげてコピー
+- ペースト（⌘V、bracketed paste 対応）
+
+## まだできないこと
+
+- ウィンドウのリサイズ（80×24 固定）
+- タブ、画面分割、設定画面
+- マウス操作のアプリへの受け渡し（vim のマウス操作など）
+- 画像表示、URL のクリック
+
+## 必要なもの
+
+- macOS 13 以降
+- Swift 5.9 以降（Xcode か Command Line Tools）
+
+## ビルドと起動
+
+```bash
+./build-app.sh
+open build/ShinTerm.app
+```
+
+## 中身の動作確認
+
+シェルを起動せずに、中身にバイト列を直接流し込んで結果を確かめます（文字幅・結合文字・折り返し・範囲選択など）。
+
+```bash
+swift run CoreCheck
+```
+
+## 構成
+
+| 場所 | 役割 |
+|---|---|
+| `Sources/TermCore/Interface.swift` | 中身と表示側の約束（`Frame` / `Cell` / `Input`） |
+| `Sources/TermCore/CharWidth.swift` | 文字が何マスを占めるかの判定 |
+| `Sources/TermCore/Screen.swift` | エスケープシーケンスの解析と仮想画面 |
+| `Sources/TermCore/TerminalCore.swift` | シェルの起動、`Frame` の作成、キーのバイト列への変換、範囲選択 |
+| `Sources/CPty/` | 疑似端末（PTY）を扱う小さな C 関数 |
+| `Sources/ShinTerm/` | 表示側（macOS の AppKit） |
+| `Sources/CoreCheck/` | 中身の動作確認 |
+
+## ライセンス
+
+MIT
+
+---
+
+## English
+
+ShinTerm is a small terminal emulator for macOS, built to find out how hard it really is to write one.
+
+- **Redraws every cell on every update.** No partial-invalidation tricks, so stale-region rendering glitches can't happen.
+- **Core and display are separate.** `TermCore` (PTY, parser, virtual screen) has no UI dependency. The display only draws a `Frame` (every cell of the grid) and sends `Input` events back, so the frontend could be swapped for a web page.
+- **Careful CJK handling.** Wide characters take 2 cells, combining marks (including macOS NFD filenames) merge into the previous cell, ambiguous-width characters default to 1 cell like macOS `wcwidth`, and IME pre-edit text is simply overlaid on each redraw.
+
+Build with `./build-app.sh` and run `open build/ShinTerm.app`. Run `swift run CoreCheck` for the core self-checks. Requires macOS 13+ and Swift 5.9+. Fixed at 80×24 for now. MIT licensed.
