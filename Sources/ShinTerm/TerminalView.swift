@@ -30,8 +30,20 @@ final class TerminalView: NSView, NSTextInputClient {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    var idealSize: NSSize {
-        NSSize(width: pad * 2 + CGFloat(core.cols) * cellW, height: pad * 2 + CGFloat(core.rows) * cellH)
+    var idealSize: NSSize { size(cols: core.cols, rows: core.rows) }
+
+    func size(cols: Int, rows: Int) -> NSSize {
+        NSSize(width: pad * 2 + CGFloat(cols) * cellW, height: pad * 2 + CGFloat(rows) * cellH)
+    }
+
+    /// ビューの大きさが変わったら、入るだけのマス数を中身に伝える
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        let cols = max(2, Int((newSize.width - pad * 2) / cellW + 0.01))
+        let rows = max(1, Int((newSize.height - pad * 2) / cellH + 0.01))
+        if cols != core.cols || rows != core.rows {
+            core.send(.resize(cols: cols, rows: rows))
+        }
     }
 
     override var isFlipped: Bool { true }

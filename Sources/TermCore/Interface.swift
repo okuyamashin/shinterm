@@ -67,6 +67,8 @@ public enum Input: Sendable {
     case paste(String)
     /// 過去ログのスクロール。正で上（古い方）へ。
     case scroll(lines: Int)
+    /// 画面のマス数を変える（ウィンドウのサイズ変更など）。シェルにも新しいサイズが伝わる。
+    case resize(cols: Int, rows: Int)
 
     // 範囲選択。x, y は「今見えている画面」のマス座標。
     // 選択範囲は中身が覚えるので、スクロールしても選択した文字に付いていく。

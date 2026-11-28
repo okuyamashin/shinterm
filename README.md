@@ -7,7 +7,7 @@ macOS 用の小さなターミナルアプリです。「ターミナルって�
 ## 特徴
 
 - **毎回、画面の全マスを描き直す**
-  変わった所だけを描き直す最適化はしていません。80×24 なら全部描き直しても十分速く、描き直し漏れによる表示崩れが構造的に起きません。
+  変わった所だけを描き直す最適化はしていません。全部描き直しても十分速く、描き直し漏れによる表示崩れが構造的に起きません。
 - **中身と表示を分けている**
   シェル・解析器・仮想画面を持つ「中身」（`TermCore`）は UI に依存しません。表示側は、中身が渡す「全マスの内容」（`Frame`）を描き、キー入力を `Input` として渡すだけです。同じ中身のまま、表示側を Web ブラウザなどに差し替えることもできます。
 - **日本語の扱い**
@@ -23,10 +23,12 @@ macOS 用の小さなターミナルアプリです。「ターミナルって�
 - 過去ログのスクロール（最大約 1 万行）
 - マウスでの範囲選択とコピー（ドラッグ／ダブルクリックで単語／トリプルクリックで行、⌘C）。自動で折り返された行はつなげてコピー
 - ペースト（⌘V、bracketed paste 対応）
+- ウィンドウのリサイズ（1 マス単位。シェルにも新しいサイズを通知）
+  - 表示済みの行も新しい幅で折り返し直す（リフロー）。狭めて戻すと元の行に戻り、日本語は全角単位で折り返す
+  - 高さを増やすと、過去ログの行が画面に戻る
 
 ## まだできないこと
 
-- ウィンドウのリサイズ（80×24 固定）
 - タブ、画面分割、設定画面
 - マウス操作のアプリへの受け渡し（vim のマウス操作など）
 - 画像表示、URL のクリック
@@ -49,6 +51,12 @@ open build/ShinTerm.app
 
 ```bash
 swift run CoreCheck
+```
+
+本物のシェルを起動して、サイズ変更がシェルに届くかも確かめる場合：
+
+```bash
+swift run CoreCheck --live
 ```
 
 ## 構成
@@ -77,4 +85,4 @@ ShinTerm is a small terminal emulator for macOS, built to find out how hard it r
 - **Core and display are separate.** `TermCore` (PTY, parser, virtual screen) has no UI dependency. The display only draws a `Frame` (every cell of the grid) and sends `Input` events back, so the frontend could be swapped for a web page.
 - **Careful CJK handling.** Wide characters take 2 cells, combining marks (including macOS NFD filenames) merge into the previous cell, ambiguous-width characters default to 1 cell like macOS `wcwidth`, and IME pre-edit text is simply overlaid on each redraw.
 
-Build with `./build-app.sh` and run `open build/ShinTerm.app`. Run `swift run CoreCheck` for the core self-checks. Requires macOS 13+ and Swift 5.9+. Fixed at 80×24 for now. MIT licensed.
+Build with `./build-app.sh` and run `open build/ShinTerm.app`. Run `swift run CoreCheck` for the core self-checks. Requires macOS 13+ and Swift 5.9+. The window resizes in whole-cell steps and reflows existing lines (CJK-aware). MIT licensed.

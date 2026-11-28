@@ -12,10 +12,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         core = TerminalCore(cols: 80, rows: 24)
         view = TerminalView(core: core)
 
-        // まずは 80×24 固定。サイズ変更はできないウィンドウにする
+        // 80×24 で開き、サイズ変更は 1 マス単位で
         window = NSWindow(contentRect: NSRect(origin: .zero, size: view.idealSize),
-                          styleMask: [.titled, .closable, .miniaturizable],
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
+        window.contentResizeIncrements = NSSize(width: view.cellW, height: view.cellH)
+        window.contentMinSize = view.size(cols: 20, rows: 5)
         window.title = "ShinTerm"
         window.contentView = view
         window.delegate = self
@@ -27,7 +29,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard let self else { return }
             self.view.needsDisplay = true
             let t = self.core.frame().title
-            self.window.title = t.isEmpty ? "ShinTerm" : t
+            let size = "\(self.core.cols)×\(self.core.rows)"
+            self.window.title = (t.isEmpty ? "ShinTerm" : t) + " — " + size
         }
         core.onBell = { NSSound.beep() }
         core.onExit = { NSApp.terminate(nil) }

@@ -28,8 +28,8 @@ struct VCell {
 @inline(__always) private func A(_ s: Unicode.Scalar) -> UInt8 { UInt8(truncatingIfNeeded: s.value) }
 
 final class Screen {
-    let cols: Int
-    let rows: Int
+    private(set) var cols: Int
+    private(set) var rows: Int
     var ambiguousIsWide = false
 
     private(set) var lines: [[VCell]]
@@ -235,6 +235,165 @@ final class Screen {
         if from > 0 && lines[row][from].width == 0 { lines[row][from - 1] = blank() }
         if to + 1 < cols && lines[row][to + 1].width == 0 { lines[row][to + 1] = blank() }
         for c in from...to { lines[row][c] = blank() }
+    }
+
+    // MARK: - サイズ変更
+
+    /// 画面のマス数を変える。
+    /// 通常画面と過去ログをまとめて新しい幅で折り返し直す（リフロー）。高さを増やすと過去ログの行が画面に戻る。
+    /// 全画面アプリ用の代替画面は折り返し直さない（vim などは自分で描き直すため）。
+    func resize(cols newCols: Int, rows newRows: Int) {
+        guard newCols > 0, newRows > 0, newCols != cols || newRows != rows else { return }
+
+        if isAltScreen {
+            // 代替画面は切る／埋めるだけ。裏の通常画面は折り返し直しておく
+            lines = lines.map { fitWidth($0, newCols) }
+            fitHeight(&lines, cursorRow: &cy, newCols: newCols, newRows: newRows, toScrollback: false)
+            if let p = savedPrimary {
+                let r = reflow(p, cursorX: saved.x, cursorY: saved.y, pending: false, newCols: newCols, newRows: newRows)
+                savedPrimary = r.screen
+                saved.x = r.cx
+                saved.y = r.cy
+            }
+        } else {
+            let r = reflow(lines, cursorX: cx, cursorY: cy, pending: wrapPending, newCols: newCols, newRows: newRows)
+            lines = r.screen
+            cx = r.cx
+            cy = r.cy
+            wrapPending = r.pending
+        }
+
+        if scrollback.count > maxScrollback + 500 {
+            let n = scrollback.count - maxScrollback
+            scrollback.removeFirst(n)
+            scrollbackTrimmed += n
+        }
+        let pending = wrapPending
+        cols = newCols
+        rows = newRows
+        cx = min(cx, cols - 1)
+        cy = min(cy, rows - 1)
+        saved.x = min(saved.x, cols - 1)
+        saved.y = min(saved.y, rows - 1)
+        scrollTop = 0
+        scrollBottom = rows - 1
+        wrapPending = pending
+    }
+
+    private func fitWidth(_ line: [VCell], _ newCols: Int) -> [VCell] {
+        var l = line
+        if l.count > newCols {
+            l.removeLast(l.count - newCols)
+            if l[newCols - 1].width == 2 { l[newCols - 1] = VCell(text: " ", attr: l[newCols - 1].attr, width: 1) }
+        } else if l.count < newCols {
+            l.append(contentsOf: Array(repeating: VCell(), count: newCols - l.count))
+        }
+        for i in l.indices where l[i].wrapsToNext { l[i].wrapsToNext = false }
+        return l
+    }
+
+    private func fitHeight(_ buf: inout [[VCell]], cursorRow: inout Int, newCols: Int, newRows: Int, toScrollback: Bool) {
+        if buf.count > newRows {
+            // カーソルより下の空き行から先に削り、それでも足りなければ上の行を過去ログへ
+            let excess = buf.count - newRows
+            let fromTop = min(excess, max(0, cursorRow - (newRows - 1)))
+            if fromTop > 0 {
+                if toScrollback { scrollback.append(contentsOf: buf[0..<fromTop]) }
+                buf.removeFirst(fromTop)
+                cursorRow -= fromTop
+            }
+            buf.removeLast(buf.count - newRows)
+        } else {
+            while buf.count < newRows { buf.append(Array(repeating: VCell(), count: newCols)) }
+        }
+    }
+
+    private static func isBlank(_ c: VCell) -> Bool { c.width == 1 && c.text == " " && c.attr == Attr() }
+
+    /// 過去ログ＋画面を「論理的な行」（自動折り返しでつながった行のまとまり）に戻し、新しい幅で並べ直す。
+    /// カーソルは、論理的な行の中で何マス目にいたかを保ったまま新しい位置へ移す。
+    private func reflow(_ screenLines: [[VCell]], cursorX: Int, cursorY: Int, pending: Bool,
+                        newCols: Int, newRows: Int) -> (screen: [[VCell]], cx: Int, cy: Int, pending: Bool) {
+        let all = scrollback + screenLines
+        let cursorPhys = scrollback.count + cursorY
+        var out: [[VCell]] = []
+        var row: [VCell] = []
+        var newCursor: (row: Int, col: Int)?
+        var newPending = false
+        var lastContentRow = -1
+
+        func endRow(wrapped: Bool) {
+            while row.count < newCols { row.append(VCell()) }
+            if wrapped { row[newCols - 1].wrapsToNext = true }
+            out.append(row)
+            row = []
+        }
+
+        var i = 0
+        while i < all.count {
+            // 1) 論理的な行を集める
+            var cells: [VCell] = []
+            var cursorOffset: Int?
+            var j = i
+            while j < all.count {
+                var part = all[j]
+                let wraps = part.last?.wrapsToNext == true && j + 1 < all.count
+                if wraps, let last = part.last, last.text.isEmpty, last.width == 1 { part.removeLast() }  // 全角の詰め物
+                if j == cursorPhys { cursorOffset = cells.count + min(cursorX, max(0, part.count - 1)) + (pending ? 1 : 0) }
+                for k in part.indices where part[k].wrapsToNext { part[k].wrapsToNext = false }
+                cells += part
+                j += 1
+                if !wraps { break }
+            }
+
+            // 2) 行末の空白を落とす（カーソルより手前は残す）
+            var end = cells.count
+            while end > 0 && Self.isBlank(cells[end - 1]) { end -= 1 }
+            if let co = cursorOffset { end = max(end, min(co, cells.count)) }
+            if end < cells.count && cells[end].width == 0 { end += 1 }
+            cells.removeLast(cells.count - end)
+
+            // 3) 新しい幅で並べる
+            var col = 0
+            var k = 0
+            while k < cells.count {
+                let c = cells[k]
+                if c.width == 0 { k += 1; continue }
+                let w = Int(c.width)
+                if col + w > newCols {
+                    if w == 2 && col == newCols - 1 { row.append(VCell(text: "", attr: Attr(), width: 1)) }
+                    endRow(wrapped: true)
+                    col = 0
+                }
+                if let co = cursorOffset, newCursor == nil, co >= k, co < k + w {
+                    newCursor = (out.count, col)
+                }
+                row.append(c)
+                k += 1
+                if w == 2 {
+                    if k < cells.count && cells[k].width == 0 { row.append(cells[k]); k += 1 }
+                    else { row.append(VCell(text: "", attr: c.attr, width: 0)) }
+                }
+                col += w
+            }
+            if cursorOffset != nil && newCursor == nil {
+                // カーソルが内容の末尾にあった
+                if col >= newCols { newCursor = (out.count, newCols - 1); newPending = true }
+                else { newCursor = (out.count, col) }
+            }
+            endRow(wrapped: false)
+            if !cells.isEmpty || cursorOffset != nil { lastContentRow = out.count - 1 }
+            i = j
+        }
+
+        // 4) カーソルが見える範囲で、なるべく下詰めに画面を切り出す。それより上は過去ログへ
+        let cursorRow = newCursor?.row ?? max(0, out.count - 1)
+        let bottom = max(cursorRow, lastContentRow)
+        let top = min(cursorRow, max(0, bottom + 1 - newRows))
+        var screen = Array(out[top..<min(out.count, top + newRows)])
+        while screen.count < newRows { screen.append(Array(repeating: VCell(), count: newCols)) }
+        scrollback = Array(out[0..<top])
+        return (screen, newCursor?.col ?? 0, cursorRow - top, newPending)
     }
 
     // MARK: - ESC シーケンス

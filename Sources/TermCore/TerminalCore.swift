@@ -4,8 +4,8 @@ import CPty
 /// 中身の本体。シェルを起動し、出力を仮想画面に反映し、Frame を作り、Input を受け付ける。
 /// すべてメインスレッドで使う前提。
 public final class TerminalCore {
-    public let cols: Int
-    public let rows: Int
+    public private(set) var cols: Int
+    public private(set) var rows: Int
 
     /// 画面が変わったときに呼ばれる。表示側はここで再描画を予約する。
     public var onUpdate: (() -> Void)?
@@ -177,6 +177,8 @@ public final class TerminalCore {
             selAnchor = Pos(line: p.line, col: 0); selHead = Pos(line: p.line, col: cols - 1); onUpdate?(); return
         case .selectClear:
             selAnchor = nil; selHead = nil; onUpdate?(); return
+        case .resize(let c, let r):
+            resize(cols: c, rows: r); return
         case .scroll(let lines):
             if screen.isAltScreen {
                 // 全画面アプリ（less, vim）では ↑↓ キーとして送る
@@ -207,6 +209,22 @@ public final class TerminalCore {
         default:
             break
         }
+    }
+
+    // MARK: - サイズ変更
+
+    private func resize(cols c: Int, rows r: Int) {
+        let c = max(2, c), r = max(1, r)
+        guard c != cols || r != rows else { return }
+        screen.resize(cols: c, rows: r)
+        // 折り返し直しで行の位置が変わるので、選択は解除する
+        selAnchor = nil
+        selHead = nil
+        cols = c
+        rows = r
+        scrollOffset = min(scrollOffset, screen.scrollback.count)
+        if fd >= 0 { cpty_resize(fd, UInt16(r), UInt16(c)) }   // カーネル経由でシェルに SIGWINCH が届く
+        onUpdate?()
     }
 
     // MARK: - 範囲選択
