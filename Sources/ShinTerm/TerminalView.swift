@@ -5,11 +5,12 @@ import TermCore
 /// 文字の幅や色の判断はしない（すべて Frame に書いてある）。
 final class TerminalView: NSView, NSTextInputClient {
     private let core: TerminalCore
-    private let font: NSFont
-    private let boldFont: NSFont
-    let cellW: CGFloat
-    let cellH: CGFloat
-    private let ascent: CGFloat
+    private var font = NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)
+    private var boldFont = NSFont.monospacedSystemFont(ofSize: 14, weight: .bold)
+    private(set) var fontSize: CGFloat = 14
+    private(set) var cellW: CGFloat = 8
+    private(set) var cellH: CGFloat = 16
+    private var ascent: CGFloat = 12
     let pad: CGFloat = 8
 
     private var marked = ""            // 日本語入力の変換中の文字
@@ -17,15 +18,22 @@ final class TerminalView: NSView, NSTextInputClient {
 
     init(core: TerminalCore, fontSize: CGFloat = 14) {
         self.core = core
-        font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
-        boldFont = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .bold)
+        super.init(frame: .zero)
+        setFont(size: fontSize)
+        setFrameSize(idealSize)
+    }
+
+    /// フォントの大きさを変え、マスの大きさを計り直す。マス数は変えない（ウィンドウ側が大きさを合わせる）。
+    func setFont(size: CGFloat) {
+        fontSize = size
+        font = NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
+        boldFont = NSFont.monospacedSystemFont(ofSize: size, weight: .bold)
         // マスの幅は半角 1 文字の送り幅。全角は必ずこの 2 倍の位置に置く。
         cellW = ("M" as NSString).size(withAttributes: [.font: font]).width
         let ct = font as CTFont
         ascent = CTFontGetAscent(ct)
         cellH = ceil(CTFontGetAscent(ct) + CTFontGetDescent(ct) + CTFontGetLeading(ct)) + 2
-        super.init(frame: .zero)
-        setFrameSize(idealSize)
+        needsDisplay = true
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -124,7 +132,7 @@ final class TerminalView: NSView, NSTextInputClient {
         guard let cur = f.cursor else { return }
         let left = pad + CGFloat(cur.x) * cellW
         let top = pad + CGFloat(cur.y) * cellH
-        let cursorColor = RGB(0xAE, 0xAF, 0xAD)
+        let cursorColor = f.cursorColor
 
         if !marked.isEmpty {
             // 変換中の文字：カーソル位置から、下線付きで重ねて描く（幅は表示側の目安でよい）
@@ -133,11 +141,11 @@ final class TerminalView: NSView, NSTextInputClient {
             ctx.fill(CGRect(x: left, y: top, width: w, height: cellH))
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: font,
-                NSAttributedString.Key(kCTForegroundColorAttributeName as String): cg(TerminalCore.defaultForeground),
+                NSAttributedString.Key(kCTForegroundColorAttributeName as String): cg(f.defaultForeground),
             ]
             ctx.textPosition = CGPoint(x: left, y: top + ascent + 1)
             CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: marked, attributes: attrs)), ctx)
-            ctx.setFillColor(cg(TerminalCore.defaultForeground))
+            ctx.setFillColor(cg(f.defaultForeground))
             ctx.fill(CGRect(x: left, y: top + cellH - 2, width: w, height: 1))
             return
         }

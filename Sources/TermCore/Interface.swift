@@ -37,7 +37,10 @@ public struct Frame: Sendable {
     /// 非表示のとき・過去ログを見ているときは nil
     public let cursor: Cursor?
     public let title: String
+    /// テーマの色（何も指定されていない部分・カーソル・日本語入力中の文字に使う）
+    public let defaultForeground: RGB
     public let defaultBackground: RGB
+    public let cursorColor: RGB
 
     public func cell(x: Int, y: Int) -> Cell { cells[y * cols + x] }
 }

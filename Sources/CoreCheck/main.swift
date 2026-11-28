@@ -43,6 +43,20 @@ check("UTF-8 が読み込みの途中で切れても大丈夫", "") { _ in
     return f.cell(x: 0, y: 0).text == "漢" && f.cell(x: 2, y: 0).text == "字"
 }
 
+// ---- テーマ ----
+do {
+    let core = TerminalCore(cols: 10, rows: 2)
+    core.feed(Array("\u{1B}[31mA\u{1B}[38;2;1;2;3mB\u{1B}[0mC".utf8))
+    core.theme = .light
+    let f = core.frame()
+    let ok = f.defaultBackground == Theme.light.background
+        && f.cell(x: 0, y: 0).fg == Theme.light.ansi[1]      // 1 番の色はテーマに従う
+        && f.cell(x: 1, y: 0).fg == RGB(1, 2, 3)              // RGB 直接指定は変わらない
+        && f.cell(x: 2, y: 0).fg == Theme.light.foreground    // 指定なしはテーマの文字色
+    if !ok { failures += 1 }
+    print(ok ? "OK  " : "NG  ", "テーマを変えると番号の色と標準色だけが変わる")
+}
+
 // ---- 範囲選択とコピー ----
 func selCheck(_ name: String, _ input: String, cols: Int = 80, _ ops: [Input], _ expected: String?) {
     let core = TerminalCore(cols: cols, rows: 5)

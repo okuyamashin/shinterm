@@ -26,10 +26,15 @@ macOS 用の小さなターミナルアプリです。「ターミナルって�
 - ウィンドウのリサイズ（1 マス単位。シェルにも新しいサイズを通知）
   - 表示済みの行も新しい幅で折り返し直す（リフロー）。狭めて戻すと元の行に戻り、日本語は全角単位で折り返す
   - 高さを増やすと、過去ログの行が画面に戻る
+- 複数ウインドウ（⌘N で新規、⌘W で閉じる）。ウインドウごとに別のシェル
+- 文字の大きさの変更（⌘+ で大きく、⌘- で小さく、⌘0 で標準。JIS キーボードでは ⌘; でも大きく）
+  - マス数は保ったままウインドウの方を大きくする。最後に選んだ大きさを覚える
+- ウインドウごとのテーマ（表示 → テーマ）：デフォルト、ライト、ネイビー、グリーン（昔の端末風）、ハイコントラスト
+  - テーマで変わるのは 16 色と標準の文字色・背景色・カーソル色・選択色。RGB で直接指定された色は変わらない
 
 ## まだできないこと
 
-- タブ、画面分割、設定画面
+- タブ、ウインドウ内の画面分割、設定画面
 - マウス操作のアプリへの受け渡し（vim のマウス操作など）
 - 画像表示、URL のクリック
 
@@ -59,6 +64,12 @@ swift run CoreCheck
 swift run CoreCheck --live
 ```
 
+過去ログ約 1 万行のリフローにかかる時間を測る場合：
+
+```bash
+swift run -c release CoreCheck --perf
+```
+
 ## 構成
 
 | 場所 | 役割 |
@@ -66,9 +77,12 @@ swift run CoreCheck --live
 | `Sources/TermCore/Interface.swift` | 中身と表示側の約束（`Frame` / `Cell` / `Input`） |
 | `Sources/TermCore/CharWidth.swift` | 文字が何マスを占めるかの判定 |
 | `Sources/TermCore/Screen.swift` | エスケープシーケンスの解析と仮想画面 |
-| `Sources/TermCore/TerminalCore.swift` | シェルの起動、`Frame` の作成、キーのバイト列への変換、範囲選択 |
+| `Sources/TermCore/TerminalCore.swift` | シェルの起動、`Frame` の作成、キーのバイト列への変換、範囲選択、サイズ変更 |
+| `Sources/TermCore/Theme.swift` | テーマ（16 色と標準色の表） |
 | `Sources/CPty/` | 疑似端末（PTY）を扱う小さな C 関数 |
-| `Sources/ShinTerm/` | 表示側（macOS の AppKit） |
+| `Sources/ShinTerm/TerminalView.swift` | 表示側：マス目の描画、キー入力、日本語入力、マウス |
+| `Sources/ShinTerm/TerminalWindowController.swift` | ウインドウ 1 枚分（中身・文字の大きさ・テーマ） |
+| `Sources/ShinTerm/main.swift` | アプリ全体とメニュー |
 | `Sources/CoreCheck/` | 中身の動作確認 |
 
 ## ライセンス
@@ -85,4 +99,4 @@ ShinTerm is a small terminal emulator for macOS, built to find out how hard it r
 - **Core and display are separate.** `TermCore` (PTY, parser, virtual screen) has no UI dependency. The display only draws a `Frame` (every cell of the grid) and sends `Input` events back, so the frontend could be swapped for a web page.
 - **Careful CJK handling.** Wide characters take 2 cells, combining marks (including macOS NFD filenames) merge into the previous cell, ambiguous-width characters default to 1 cell like macOS `wcwidth`, and IME pre-edit text is simply overlaid on each redraw.
 
-Build with `./build-app.sh` and run `open build/ShinTerm.app`. Run `swift run CoreCheck` for the core self-checks. Requires macOS 13+ and Swift 5.9+. The window resizes in whole-cell steps and reflows existing lines (CJK-aware). MIT licensed.
+Build with `./build-app.sh` and run `open build/ShinTerm.app`. Run `swift run CoreCheck` for the core self-checks. Requires macOS 13+ and Swift 5.9+. The window resizes in whole-cell steps and reflows existing lines (CJK-aware). Multiple windows (⌘N), font size (⌘+ / ⌘- / ⌘0), and a per-window theme (View → Theme). MIT licensed.

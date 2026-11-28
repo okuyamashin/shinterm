@@ -28,10 +28,11 @@ public final class TerminalCore {
     private var selAnchor: Pos?
     private var selHead: Pos?
 
-    public static let selectionBackground = RGB(0x26, 0x4F, 0x78)
+    /// 色の表。変えると次の描画から反映される（ウインドウごとに別のテーマにできる）
+    public var theme: Theme = .standard {
+        didSet { if theme != oldValue { onUpdate?() } }
+    }
 
-    public static let defaultForeground = RGB(0xD4, 0xD4, 0xD4)
-    public static let defaultBackground = RGB(0x1E, 0x1E, 0x1E)
 
     public init(cols: Int = 80, rows: Int = 24, ambiguousIsWide: Bool = false) {
         self.cols = cols
@@ -119,20 +120,21 @@ public final class TerminalCore {
                 var c = x < line.count ? resolve(line[x]) : resolve(VCell())
                 if let sel, isSelected(g, x, line, sel) {
                     c.selected = true
-                    c.bg = Self.selectionBackground
+                    c.bg = theme.selection
                 }
                 cells.append(c)
             }
         }
         let cursor = (offset == 0 && screen.cursorVisible) ? Cursor(x: screen.cx, y: screen.cy) : nil
         return Frame(cols: cols, rows: rows, cells: cells, cursor: cursor,
-                     title: screen.title, defaultBackground: Self.defaultBackground)
+                     title: screen.title, defaultForeground: theme.foreground,
+                     defaultBackground: theme.background, cursorColor: theme.cursor)
     }
 
     private func resolve(_ c: VCell) -> Cell {
         let a = c.attr
-        var fg = color(a.fg) ?? Self.defaultForeground
-        var bg = color(a.bg) ?? Self.defaultBackground
+        var fg = color(a.fg) ?? theme.foreground
+        var bg = color(a.bg) ?? theme.background
         if a.inverse { swap(&fg, &bg) }
         if a.dim { fg = RGB(fg.r / 2 + bg.r / 2, fg.g / 2 + bg.g / 2, fg.b / 2 + bg.b / 2) }
         return Cell(text: c.width == 0 ? "" : c.text, width: Int(c.width),
@@ -142,19 +144,14 @@ public final class TerminalCore {
     private func color(_ c: TermColor) -> RGB? {
         switch c {
         case .default: return nil
-        case .index(let i): return Self.palette[Int(i)]
+        case .index(let i): return i < 16 ? theme.ansi[Int(i)] : Self.cube[Int(i) - 16]
         case .rgb(let r, let g, let b): return RGB(r, g, b)
         }
     }
 
-    /// 256 色の色表
-    private static let palette: [RGB] = {
-        var p: [RGB] = [
-            RGB(0x00, 0x00, 0x00), RGB(0xCD, 0x31, 0x31), RGB(0x0D, 0xBC, 0x79), RGB(0xE5, 0xE5, 0x10),
-            RGB(0x24, 0x72, 0xC8), RGB(0xBC, 0x3F, 0xBC), RGB(0x11, 0xA8, 0xCD), RGB(0xE5, 0xE5, 0xE5),
-            RGB(0x66, 0x66, 0x66), RGB(0xF1, 0x4C, 0x4C), RGB(0x23, 0xD1, 0x8B), RGB(0xF5, 0xF5, 0x43),
-            RGB(0x3B, 0x8E, 0xEA), RGB(0xD6, 0x70, 0xD6), RGB(0x29, 0xB8, 0xDB), RGB(0xFF, 0xFF, 0xFF),
-        ]
+    /// 256 色表の 16〜255 番（6×6×6 の色立方体と 24 段階の灰色）。テーマでは変わらない
+    private static let cube: [RGB] = {
+        var p: [RGB] = []
         let steps: [UInt8] = [0, 95, 135, 175, 215, 255]
         for r in steps { for g in steps { for b in steps { p.append(RGB(r, g, b)) } } }
         for i in 0..<24 { let v = UInt8(8 + i * 10); p.append(RGB(v, v, v)) }
