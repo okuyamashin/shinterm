@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenu()
+        SessionLog.compressOldDays()   // 前日までのログを圧縮
         newWindow(nil)
         NSApp.activate(ignoringOtherApps: true)
     }

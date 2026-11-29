@@ -21,6 +21,11 @@ macOS 用の小さなターミナルアプリです。「ターミナルって�
 - 色（16 色・256 色・24 ビット）、太字、下線、反転
 - vim・less などの全画面アプリ（代替画面、スクロール領域、行の挿入・削除）
 - 過去ログのスクロール（最大約 1 万行）
+- ログの自動保存：画面から流れた行を、色を除いた文字だけで「書類/ShinTerm Logs/日付/時刻.txt」に追記（ウインドウごとに 1 ファイル）
+  - 自動で折り返された行は 1 行につなげる。ウインドウを閉じるときに画面に残っている分も書き出す
+  - `clear` や Ctrl+L で消した内容も残る。vim などの全画面表示の中身は残さない
+  - 日付が変わったら新しい日付のファイルに移り、前日までのファイルは gzip で圧縮（`zless` などで読める）
+  - 画面に表示されたものはすべて残るので、コマンドに直接パスワードを書いた場合（`mysql -pパスワード` など）はそれも残る
 - マウスでの範囲選択とコピー（ドラッグ／ダブルクリックで単語／トリプルクリックで行、⌘C）。自動で折り返された行はつなげてコピー
 - ペースト（⌘V、bracketed paste 対応）
 - ウィンドウのリサイズ（1 マス単位。シェルにも新しいサイズを通知）
@@ -82,6 +87,7 @@ swift run -c release CoreCheck --perf
 | `Sources/CPty/` | 疑似端末（PTY）を扱う小さな C 関数 |
 | `Sources/ShinTerm/TerminalView.swift` | 表示側：マス目の描画、キー入力、日本語入力、マウス |
 | `Sources/ShinTerm/TerminalWindowController.swift` | ウインドウ 1 枚分（中身・文字の大きさ・テーマ） |
+| `Sources/ShinTerm/SessionLog.swift` | ログの自動保存と、前日までのログの圧縮 |
 | `Sources/ShinTerm/main.swift` | アプリ全体とメニュー |
 | `Sources/CoreCheck/` | 中身の動作確認 |
 
@@ -99,4 +105,4 @@ ShinTerm is a small terminal emulator for macOS, built to find out how hard it r
 - **Core and display are separate.** `TermCore` (PTY, parser, virtual screen) has no UI dependency. The display only draws a `Frame` (every cell of the grid) and sends `Input` events back, so the frontend could be swapped for a web page.
 - **Careful CJK handling.** Wide characters take 2 cells, combining marks (including macOS NFD filenames) merge into the previous cell, ambiguous-width characters default to 1 cell like macOS `wcwidth`, and IME pre-edit text is simply overlaid on each redraw.
 
-Build with `./build-app.sh` and run `open build/ShinTerm.app`. Run `swift run CoreCheck` for the core self-checks. Requires macOS 13+ and Swift 5.9+. The window resizes in whole-cell steps and reflows existing lines (CJK-aware). Multiple windows (⌘N), font size (⌘+ / ⌘- / ⌘0), and a per-window theme (View → Theme). MIT licensed.
+Build with `./build-app.sh` and run `open build/ShinTerm.app`. Run `swift run CoreCheck` for the core self-checks. Requires macOS 13+ and Swift 5.9+. The window resizes in whole-cell steps and reflows existing lines (CJK-aware). Multiple windows (⌘N), font size (⌘+ / ⌘- / ⌘0), a per-window theme (View → Theme), and automatic session logs: lines that scroll off are saved as plain text to `~/Documents/ShinTerm Logs/<date>/<time>.txt` (one file per window), and earlier days are gzipped. MIT licensed.

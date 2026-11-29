@@ -5,6 +5,7 @@ import TermCore
 final class TerminalWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
     private let core: TerminalCore
     private let view: TerminalView
+    private let log = SessionLog()
     /// ウィンドウが閉じたときに呼ばれる（アプリ側の一覧から外すため）
     var onClose: ((TerminalWindowController) -> Void)?
 
@@ -44,6 +45,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, NSMe
 
         core.onUpdate = { [weak self] in self?.refresh() }
         core.onBell = { NSSound.beep() }
+        core.onLogLine = { [weak self] in self?.log.write($0) }
         core.onExit = { [weak self] in self?.window?.close() }   // シェルが終了したらウィンドウを閉じる
     }
 
@@ -120,8 +122,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, NSMe
     }
 
     func windowWillClose(_ notification: Notification) {
-        core.onExit = nil
-        core.stop()   // シェルに SIGHUP を送って終了させる
+        shutdown()
         onClose?(self)
     }
 
@@ -131,6 +132,8 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, NSMe
     /// アプリ終了時に、まだ動いているシェルを止める
     func shutdown() {
         core.onExit = nil
-        core.stop()
+        core.flushLog()   // 画面に残っている分もログに書き出す
+        log.close()
+        core.stop()       // シェルに SIGHUP を送って終了させる
     }
 }

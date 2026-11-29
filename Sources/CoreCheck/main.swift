@@ -152,6 +152,51 @@ do {
     print(ok ? "OK  " : "NG  ", "変更後は新しい幅で折り返す")
 }
 
+// ---- ログ（画面から流れた行の書き出し） ----
+/// ops は文字列（流し込む）か Input（送る）。flush すると画面に残った分も書き出す
+enum LogOp { case feed(String), send(Input), flush }
+func logCheck(_ name: String, cols: Int = 10, rows: Int = 3, _ ops: [LogOp], _ expected: [String]) {
+    let core = TerminalCore(cols: cols, rows: rows)
+    var log: [String] = []
+    core.onLogLine = { log.append($0) }
+    for op in ops {
+        switch op {
+        case .feed(let t): core.feed(Array(t.utf8))
+        case .send(let i): core.send(i)
+        case .flush: core.flushLog()
+        }
+    }
+    let ok = log == expected
+    if !ok { failures += 1 }
+    print(ok ? "OK  " : "NG  ", name + (ok ? "" : "  → \(log)"))
+}
+logCheck("流れた行だけ書き出す", [.feed("1\r\n2\r\n3\r\n4\r\n5")], ["1", "2"])
+logCheck("閉じるときに画面の残りも書き出す", [.feed("1\r\n2\r\n3\r\n4\r\n5"), .flush], ["1", "2", "3", "4", "5"])
+logCheck("2 回書き出しても重ならない", [.feed("1\r\n2\r\n3\r\n4"), .flush, .flush], ["1", "2", "3", "4"])
+logCheck("自動で折り返した行はつなげる", cols: 4, rows: 2, [.feed("abcdefg\r\nx\r\ny")], ["abcdefg"])
+logCheck("日本語の折り返しもつなげる", cols: 5, rows: 2, [.feed("あいう\r\nx\r\ny")], ["あいう"])
+logCheck("行末の空白は落とす", [.feed("a   \r\nb\r\nc\r\nd")], ["a"])
+logCheck("高さを増やして戻った行は、もう一度流れても重ならない",
+         [.feed("1\r\n2\r\n3\r\n4\r\n5"), .send(.resize(cols: 10, rows: 5)), .feed("\r\n6\r\n7"), .flush],
+         ["1", "2", "3", "4", "5", "6", "7"])
+logCheck("高さを縮めて押し出された行も書き出す", rows: 5, [.feed("1\r\n2\r\n3"), .send(.resize(cols: 10, rows: 2))], ["1"])
+logCheck("幅を変えても重ならない", rows: 2,
+         [.feed("0123456789ABC\r\nx\r\ny"), .send(.resize(cols: 4, rows: 2)), .send(.resize(cols: 20, rows: 2)), .flush],
+         ["0123456789ABC", "x", "y"])
+logCheck("clear する前の内容も残る", [.feed("a\r\nb\u{1B}[H\u{1B}[2J\u{1B}[3Jc"), .flush], ["a", "b", "c"])
+logCheck("全画面アプリの画面は書き出さない",
+         [.feed("a\r\n\u{1B}[?1049hvim1\r\nvim2\r\nvim3\r\nvim4\u{1B}[?1049l"), .flush], ["a"])
+do {
+    let core = TerminalCore(cols: 10, rows: 5)
+    var log: [String] = []
+    core.onLogLine = { log.append($0) }
+    core.feed(Array((0..<12000).map { "L\($0)" }.joined(separator: "\r\n").utf8))
+    core.flushLog()
+    let ok = log == (0..<12000).map { "L\($0)" }
+    if !ok { failures += 1 }
+    print(ok ? "OK  " : "NG  ", "過去ログの上限を超えても全部書き出す")
+}
+
 // ---- 本物のシェルでの確認（--live を付けたときだけ） ----
 if CommandLine.arguments.contains("--live") {
     liveShellCheck()

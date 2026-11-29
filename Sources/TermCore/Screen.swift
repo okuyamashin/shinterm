@@ -58,6 +58,15 @@ final class Screen {
     private(set) var title = ""
     var onResponse: (([UInt8]) -> Void)?           // 端末からシェルへの返答（カーソル位置の問い合わせなど）
     var onBell: (() -> Void)?
+    /// 過去ログに入った行を、論理的な行（自動折り返しはつなげる）の文字だけで 1 行ずつ渡す（ログ保存用）
+    var onLogLine: ((String) -> Void)?
+
+    // ログ用の位置。行は「論理的な行の通し番号」で数えるので、リフローで物理的な行数が変わってもずれない
+    private var logWritten = 0        // 書き出し済みの論理的な行の数
+    private var logTrimmed = 0        // 過去ログの先頭から捨てた論理的な行の数
+    private var logScanPhys = 0       // 過去ログのどこ（物理的な行）まで調べたか
+    private var logScanLogical = 0    // そこまでで何番目の論理的な行にいるか
+    private var logPartial = ""       // 調べ終えた所でまだ続いている論理的な行の文字
 
     private enum State { case ground, esc, escArg, csi, osc, oscEsc, dcs, dcsEsc }
     private var state = State.ground
@@ -214,12 +223,76 @@ final class Screen {
     private func scrollUp(_ n: Int) {
         for _ in 0..<min(n, rows) {
             let line = lines.remove(at: scrollTop)
-            if scrollTop == 0 && !isAltScreen {
-                scrollback.append(line)
-                if scrollback.count > maxScrollback + 500 { scrollback.removeFirst(500); scrollbackTrimmed += 500 }
-            }
+            if scrollTop == 0 && !isAltScreen { pushToScrollback([line]) }
             lines.insert(blankLine(), at: scrollBottom)
         }
+    }
+
+    private func pushToScrollback(_ newLines: [[VCell]]) {
+        scrollback.append(contentsOf: newLines)
+        scanLog()
+        if scrollback.count > maxScrollback + 500 { trimScrollback(scrollback.count - maxScrollback) }
+    }
+
+    /// 過去ログの先頭を捨てる。捨てる前に必ずログに書き出しておく
+    private func trimScrollback(_ n: Int) {
+        scanLog()
+        logTrimmed += scrollback[0..<n].filter { $0.last?.wrapsToNext != true }.count
+        logScanPhys -= n
+        scrollback.removeFirst(n)
+        scrollbackTrimmed += n
+    }
+
+    // MARK: - ログ
+
+    /// 過去ログのうち、まだ調べていない行を調べ、終わった論理的な行のうち未出力のものを書き出す
+    private func scanLog() {
+        while logScanPhys < scrollback.count {
+            let line = scrollback[logScanPhys]
+            let wraps = line.last?.wrapsToNext == true
+            if logScanLogical >= logWritten { logPartial += Self.text(of: line, trimTrailing: !wraps) }
+            logScanPhys += 1
+            if !wraps { endLogLine() }
+        }
+    }
+
+    private func endLogLine() {
+        if logScanLogical >= logWritten {
+            onLogLine?(logPartial)
+            logWritten = logScanLogical + 1
+        }
+        logScanLogical += 1
+        logPartial = ""
+    }
+
+    /// 過去ログの中身が並べ直された（リフローなど）ので、先頭から数え直す
+    private func rescanLog() {
+        logScanPhys = 0
+        logScanLogical = logTrimmed
+        logPartial = ""
+        scanLog()
+    }
+
+    /// 画面に残っている分も含めて、まだ書き出していない行をすべて書き出す（ウインドウを閉じるとき）
+    func flushLog() {
+        scanLog()
+        let screen = savedPrimary ?? lines
+        guard let last = screen.lastIndex(where: { l in l.contains { !Self.isBlank($0) } }) else { return }
+        let keep = (phys: logScanPhys, logical: logScanLogical, partial: logPartial)
+        for line in screen[0...last] {
+            let wraps = line.last?.wrapsToNext == true
+            if logScanLogical >= logWritten { logPartial += Self.text(of: line, trimTrailing: !wraps) }
+            if !wraps { endLogLine() }
+        }
+        if !logPartial.isEmpty { endLogLine() }
+        // 画面の行はまだ過去ログに入っていないので、調べた位置は元に戻す（書き出し済みの数だけ進める）
+        (logScanPhys, logScanLogical, logPartial) = keep
+    }
+
+    private static func text(of line: [VCell], trimTrailing: Bool) -> String {
+        var s = line.map(\.text).joined()
+        if trimTrailing { while s.last == " " { s.removeLast() } }
+        return s
     }
 
     private func scrollDown(_ n: Int) {
@@ -263,11 +336,8 @@ final class Screen {
             wrapPending = r.pending
         }
 
-        if scrollback.count > maxScrollback + 500 {
-            let n = scrollback.count - maxScrollback
-            scrollback.removeFirst(n)
-            scrollbackTrimmed += n
-        }
+        rescanLog()
+        if scrollback.count > maxScrollback + 500 { trimScrollback(scrollback.count - maxScrollback) }
         let pending = wrapPending
         cols = newCols
         rows = newRows
@@ -475,9 +545,17 @@ final class Screen {
                 for r in 0..<cy { lines[r] = blankLine() }
                 erase(row: cy, from: 0, to: cx)
             case 2:
+                // 通常画面では、消す内容を過去ログへ送る（Ctrl+L や clear の前の内容もログに残る）
+                if !isAltScreen, let last = lines.lastIndex(where: { l in l.contains { !Self.isBlank($0) } }) {
+                    pushToScrollback(Array(lines[0...last]))
+                }
                 for r in 0..<rows { lines[r] = blankLine() }
             case 3:
                 for r in 0..<rows { lines[r] = blankLine() }
+                scanLog()
+                logTrimmed = logScanLogical
+                logScanPhys = 0
+                logPartial = ""
                 scrollbackTrimmed += scrollback.count
                 scrollback.removeAll()
             default: break

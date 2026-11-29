@@ -12,6 +12,15 @@ public final class TerminalCore {
     /// シェルが終了したときに呼ばれる。
     public var onExit: (() -> Void)?
     public var onBell: (() -> Void)?
+    /// 画面から過去ログへ流れた行を、色を除いた文字だけで 1 行ずつ渡す（ログ保存用）。
+    /// 自動で折り返された行はつなげて 1 行にする。全画面アプリ（vim など）の画面は含まない。
+    public var onLogLine: ((String) -> Void)? {
+        get { screen.onLogLine }
+        set { screen.onLogLine = newValue }
+    }
+
+    /// 画面に残っている行も含め、まだ onLogLine に渡していない行をすべて渡す（閉じる前に呼ぶ）
+    public func flushLog() { screen.flushLog() }
 
     private let screen: Screen
     private var fd: Int32 = -1
